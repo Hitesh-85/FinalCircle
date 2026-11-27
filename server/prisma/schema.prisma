@@ -1,0 +1,351 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// User role across the FinalCircle platform
+enum UserRole {
+  USER
+  ADMIN
+}
+
+// Roles for players within a squad/roster
+enum TeamMemberRole {
+  CAPTAIN
+  PLAYER
+  SUBSTITUTE
+}
+
+// Verification workflow for organizations
+enum OrganizationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+// Staff roles within a verified organization
+enum OrgMemberRole {
+  OWNER
+  SCOREKEEPER
+  COMMENTATOR
+}
+
+// Two distinct organizer tiers
+enum HostType {
+  SELF_HOSTED
+  ORGANIZATION
+}
+
+// Visibility controls access and discovery
+enum TournamentVisibility {
+  PUBLIC
+  INVITE_ONLY
+}
+
+// Tournament life-cycle states
+enum TournamentStatus {
+  DRAFT
+  REGISTRATION_OPEN
+  ONGOING
+  COMPLETED
+  CANCELLED
+}
+
+// Team registration state for a tournament
+enum RegistrationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// Server-controlled match status
+enum MatchStatus {
+  UPCOMING
+  LIVE
+  COMPLETED
+}
+
+// Supported livestream platforms for embed
+enum StreamPlatform {
+  YOUTUBE
+  TWITCH
+}
+
+// Report moderation status
+enum ReportStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
+}
+
+// ---------------------------------------------------------------------------
+// 1. User & Authentication
+// ---------------------------------------------------------------------------
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  displayName  String
+  role         UserRole @default(USER)
+  isBanned     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  // Relations
+  captainedTeams        Team[]                @relation("TeamCaptain")
+  teamMemberships       TeamMember[]
+  ownedOrganizations    Organization[]        @relation("OrgOwner")
+  orgMemberships        OrganizationMember[]
+  hostedTournaments     Tournament[]          @relation("SelfHostUser")
+  registrationPlayers   RegistrationPlayer[]
+  submittedResults      MatchResult[]         @relation("ResultSubmitter")
+  uploadedProofs        ResultProof[]         @relation("ProofUploader")
+  commentaryPosts       CommentaryPost[]      @relation("CommentaryAuthor")
+  submittedReports      Report[]              @relation("ReportAuthor")
+  auditLogs             AuditLog[]            @relation("AuditActor")
+}
+
+// ---------------------------------------------------------------------------
+// 2. Teams & Rosters
+// ---------------------------------------------------------------------------
+model Team {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  tag       String   // e.g. "SOUL", "TX", "GODL"
+  captainId String
+  captain   User     @relation("TeamCaptain", fields: [captainId], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+
+  members       TeamMember[]
+  registrations Registration[]
+  matchResults  MatchResult[]
+}
+
+model TeamMember {
+  id         String         @id @default(uuid())
+  teamId     String
+  team       Team           @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inGameName String         // BGMI character nickname
+  inGameId   String         // Numeric BGMI player ID
+  role       TeamMemberRole @default(PLAYER)
+  createdAt  DateTime       @default(now())
+
+  @@unique([teamId, userId])
+  @@unique([teamId, inGameId])
+}
+
+// ---------------------------------------------------------------------------
+// 3. Organizations & Staff
+// ---------------------------------------------------------------------------
+model Organization {
+  id          String             @id @default(uuid())
+  name        String             @unique
+  description String?
+  ownerId     String
+  owner       User               @relation("OrgOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  status      OrganizationStatus @default(PENDING)
+  verifiedAt  DateTime?
+  createdAt   DateTime           @default(now())
+
+  members     OrganizationMember[]
+  tournaments Tournament[]
+}
+
+model OrganizationMember {
+  id             String        @id @default(uuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           OrgMemberRole
+  createdAt      DateTime      @default(now())
+
+  @@unique([organizationId, userId])
+}
+
+// ---------------------------------------------------------------------------
+// 4. Tournaments
+// ---------------------------------------------------------------------------
+model Tournament {
+  id                 String               @id @default(uuid())
+  title              String
+  slug               String               @unique
+  description        String?
+  rules              String?
+  bannerUrl          String?
+  hostType           HostType
+  hostUserId         String?
+  hostUser           User?                @relation("SelfHostUser", fields: [hostUserId], references: [id], onDelete: SetNull)
+  organizationId     String?
+  organization       Organization?        @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  visibility         TournamentVisibility @default(PUBLIC)
+  inviteCode         String?
+  city               String?
+  startsAt           DateTime
+  maxTeams           Int                  @default(16)
+  status             TournamentStatus     @default(DRAFT)
+  pointsConfig       Json                 // Placement points matrix: {"1": 15, "2": 12, ...} + killPoints
+  entryFee           Int?                 // Must be NULL if hostType == SELF_HOSTED
+  prizePool          Int?                 // Must be NULL if hostType == SELF_HOSTED
+  prizeDetails       String?
+  streamPlatform     StreamPlatform?
+  streamId           String?              // YouTube video ID or Twitch channel name
+  replayUrl          String?
+  pinnedAnnouncement String?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  registrations Registration[]
+  matches       Match[]
+
+  @@index([status])
+  @@index([city])
+  @@index([startsAt])
+  @@index([status, city, startsAt])
+}
+
+// ---------------------------------------------------------------------------
+// 5. Registrations & Roster Snapshot
+// ---------------------------------------------------------------------------
+model Registration {
+  id           String             @id @default(uuid())
+  tournamentId String
+  tournament   Tournament         @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  teamId       String
+  team         Team               @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  status       RegistrationStatus @default(PENDING)
+  createdAt    DateTime           @default(now())
+
+  players RegistrationPlayer[]
+
+  @@unique([tournamentId, teamId])
+  @@index([tournamentId])
+}
+
+model RegistrationPlayer {
+  id             String       @id @default(uuid())
+  registrationId String
+  registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inGameName     String       // Snapshot at registration time
+  inGameId       String       // Snapshot numeric BGMI ID
+
+  @@unique([registrationId, inGameId])
+}
+
+// ---------------------------------------------------------------------------
+// 6. Matches & Room Credentials
+// ---------------------------------------------------------------------------
+model Match {
+  id             String          @id @default(uuid())
+  tournamentId   String
+  tournament     Tournament      @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  matchNumber    Int
+  mapName        String          // Erangel, Miramar, Sanhok, Vikendi
+  scheduledAt    DateTime
+  status         MatchStatus     @default(UPCOMING)
+  streamOverride String?
+  createdAt      DateTime        @default(now())
+
+  roomCredential RoomCredential?
+  results        MatchResult[]
+  proofs         ResultProof[]
+  commentary     CommentaryPost[]
+
+  @@unique([tournamentId, matchNumber])
+  @@index([tournamentId])
+}
+
+model RoomCredential {
+  id           String   @id @default(uuid())
+  matchId      String   @unique
+  match        Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  roomId       String
+  roomPassword String
+  releaseAt    DateTime
+  createdAt    DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// 7. Match Results & Screenshot Proof
+// ---------------------------------------------------------------------------
+model MatchResult {
+  id              String   @id @default(uuid())
+  matchId         String
+  match           Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  teamId          String
+  team            Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  placement       Int      // 1 to 16
+  kills           Int      // Total team kills in the match
+  placementPoints Int
+  killPoints      Int
+  totalPoints     Int
+  submittedById   String
+  submittedBy     User     @relation("ResultSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  createdAt       DateTime @default(now())
+
+  @@unique([matchId, teamId])
+  @@unique([matchId, placement])
+  @@index([matchId])
+}
+
+model ResultProof {
+  id           String   @id @default(uuid())
+  matchId      String
+  match        Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  imageUrl     String   // Local path or URL to in-game scoreboard screenshot
+  uploadedById String
+  uploadedBy   User     @relation("ProofUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  createdAt    DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// 8. Commentary Feed
+// ---------------------------------------------------------------------------
+model CommentaryPost {
+  id        String   @id @default(uuid())
+  matchId   String
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation("CommentaryAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([matchId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// 9. Moderation & Audit Log
+// ---------------------------------------------------------------------------
+model Report {
+  id         String       @id @default(uuid())
+  reporterId String
+  reporter   User         @relation("ReportAuthor", fields: [reporterId], references: [id], onDelete: Restrict)
+  targetType String       // "TOURNAMENT", "USER", "RESULT"
+  targetId   String
+  reason     String
+  status     ReportStatus @default(PENDING)
+  createdAt  DateTime     @default(now())
+
+  @@index([status])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  action     String   // "RESULT_SUBMITTED", "RESULT_EDITED", "MATCH_STATUS_CHANGE", etc.
+  entityType String   // "MatchResult", "Tournament", "Organization"
+  entityId   String
+  metadata   Json?    // Context, diffs, previous values
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
