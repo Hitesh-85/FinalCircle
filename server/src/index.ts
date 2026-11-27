@@ -1,31 +1,16 @@
 import 'dotenv/config';
-import express, { type Request, type Response } from 'express';
-import cors from 'cors';
-import helmet from 'helmet';
+import http from 'http';
+import { createApp } from './app.js';
+import { initializeSockets } from './sockets/index.js';
+import { logger } from './lib/logger.js';
+import { env } from './lib/env.js';
 
-const app = express();
-const port = Number(process.env.PORT ?? 4000);
-const clientUrl = process.env.CLIENT_URL ?? 'http://localhost:5173';
+const app = createApp();
+const server = http.createServer(app);
 
-// Basic security headers and CORS for the Vite dev server
-app.use(helmet());
-app.use(
-  cors({
-    origin: clientUrl,
-    credentials: true,
-  }),
-);
-app.use(express.json());
+// Initialize real-time Socket.io server
+initializeSockets(server, env.CLIENT_URL);
 
-// Health check endpoint used by monitoring and local smoke tests
-app.get('/health', (_req: Request, res: Response) => {
-  res.status(200).json({
-    status: 'ok',
-    service: 'finalcircle-server',
-    timestamp: new Date().toISOString(),
-  });
-});
-
-app.listen(port, () => {
-  console.log(`FinalCircle server listening on http://localhost:${port}`);
+server.listen(env.PORT, () => {
+  logger.info(`FinalCircle API & WebSockets server listening on http://localhost:${env.PORT}`);
 });
