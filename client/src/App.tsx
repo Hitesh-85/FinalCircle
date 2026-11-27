@@ -1,76 +1,69 @@
-import { useEffect, useState } from 'react';
+import React from 'react';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AuthProvider } from './context/AuthContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Navbar } from './components/Navbar';
 
-interface HealthResponse {
-  status: string;
-  service: string;
-  timestamp: string;
-}
+// Page components
+import { HomePage } from './pages/HomePage';
+import { TournamentsListPage } from './pages/TournamentsListPage';
+import { TournamentDetailPage } from './pages/TournamentDetailPage';
+import { ParticipantHubPage } from './pages/ParticipantHubPage';
+import { WatchLivePage } from './pages/WatchLivePage';
+import { LoginPage } from './pages/LoginPage';
+import { RegisterPage } from './pages/RegisterPage';
+import { TeamPage } from './pages/TeamPage';
+import { HostDashboardPage } from './pages/HostDashboardPage';
+import { OrgDashboardPage } from './pages/OrgDashboardPage';
+import { ResultEntryPage } from './pages/ResultEntryPage';
+import { AdminPage } from './pages/AdminPage';
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+      staleTime: 1000 * 30, // 30 seconds
+      retry: 1,
+    },
+  },
+});
 
 export function App() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-
-    fetch(`${API_URL}/health`)
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        return (await res.json()) as HealthResponse;
-      })
-      .then((data) => {
-        if (active) {
-          setHealth(data);
-          setError(null);
-        }
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setError(err instanceof Error ? err.message : 'Unable to reach server');
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
   return (
-    <main
-      style={{
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-        maxWidth: '640px',
-        margin: '3rem auto',
-        padding: '0 1rem',
-        lineHeight: 1.6,
-      }}
-    >
-      <h1>FinalCircle</h1>
-      <p>BGMI Tournament Platform — Step 1 Workspace Ready</p>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <BrowserRouter>
+          <ErrorBoundary>
+            <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col font-sans selection:bg-amber-500 selection:text-black">
+              <Navbar />
+              <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+                <Routes>
+                  <Route path="/" element={<HomePage />} />
+                  <Route path="/tournaments" element={<TournamentsListPage />} />
+                  <Route path="/tournaments/:slug" element={<TournamentDetailPage />} />
+                  <Route path="/tournaments/:slug/hub" element={<ParticipantHubPage />} />
+                  <Route path="/tournaments/:slug/live" element={<WatchLivePage />} />
+                  <Route path="/tournaments/:slug/results" element={<ResultEntryPage />} />
+                  <Route path="/login" element={<LoginPage />} />
+                  <Route path="/register" element={<RegisterPage />} />
+                  <Route path="/teams" element={<TeamPage />} />
+                  <Route path="/host" element={<HostDashboardPage />} />
+                  <Route path="/org" element={<OrgDashboardPage />} />
+                  <Route path="/admin" element={<AdminPage />} />
+                </Routes>
+              </main>
 
-      <section
-        style={{
-          marginTop: '1.5rem',
-          padding: '1rem',
-          borderRadius: '8px',
-          border: '1px solid #d4d4d8',
-        }}
-      >
-        <h2 style={{ marginTop: 0, fontSize: '1.1rem' }}>Backend Health</h2>
-        {health ? (
-          <p style={{ margin: 0, color: '#15803d' }}>
-            Connected: <strong>{health.status}</strong> ({health.service}) at {health.timestamp}
-          </p>
-        ) : error ? (
-          <p style={{ margin: 0, color: '#b91c1c' }}>Server not reachable ({error})</p>
-        ) : (
-          <p style={{ margin: 0 }}>Checking server...</p>
-        )}
-      </section>
-    </main>
+              {/* Minimal esports footer */}
+              <footer className="border-t border-zinc-900 bg-zinc-950/90 py-6 text-center text-xs text-zinc-500">
+                <p>
+                  FinalCircle &copy; 2026 &mdash; Built strictly for BGMI Battle Royale Esports.
+                </p>
+              </footer>
+            </div>
+          </ErrorBoundary>
+        </BrowserRouter>
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }
