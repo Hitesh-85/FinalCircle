@@ -1,16 +1,14 @@
-# FinalCircle — Local Setup & Configuration Guide
+# FinalCircle — Setup & Deployment Guide
 
-This guide walks through configuring and running FinalCircle in a local development environment.
+This guide covers setting up FinalCircle locally and preparing it for production deployment (Step 7).
 
 ---
 
 ## 1. Prerequisites
 
-Before starting, ensure your local development environment has the following software installed:
-
 - **Node.js**: Version 20+ LTS (tested on Node 22). Verify with `node -v`.
 - **npm**: Version 10+. Verify with `npm -v`.
-- **PostgreSQL**: Version 15+ (tested on PostgreSQL 16 & 19) running locally on port `5432` or via a hosted service (such as Neon, Supabase, or AWS RDS). Verify with `psql --version`.
+- **PostgreSQL**: Version 15+ (tested on PostgreSQL 16 & 19) running locally on `127.0.0.1:5432` or hosted on **Neon** / **Supabase**.
 - **Git**: Version 2.30+.
 
 ---
@@ -23,60 +21,36 @@ FinalCircle is configured as an npm monorepo with two primary workspaces:
 - `server`: Express 5 + Prisma ORM backend application.
 
 ```bash
-# Clone the repository
 git clone https://github.com/your-username/finalcircle.git
 cd finalcircle
-
-# Install all monorepo dependencies from the project root
 npm install
 ```
 
 ---
 
-## 3. Environment Configuration
+## 3. Environment Configuration (Local Development)
 
-Copy the provided `.env.example` templates to `.env` in both the server and client workspaces.
+Copy the provided `.env.example` templates to `.env` in both workspaces.
 
 ### Server Environment (`server/.env`)
 
 ```ini
-# Server listening port
 PORT=4000
-
-# Environment mode (development, test, production)
 NODE_ENV=development
-
-# PostgreSQL connection string
-# Standard format: postgresql://<user>:<password>@127.0.0.1:5432/<database>?schema=public
 DATABASE_URL="postgresql://postgres:1234@127.0.0.1:5432/finalcircle?schema=public"
-
-# JWT Token Secrets (use secure, random strings with 32+ characters)
 JWT_SECRET="finalcircle_super_secure_jwt_access_secret_2026_dev_key"
 JWT_REFRESH_SECRET="finalcircle_super_secure_jwt_refresh_secret_2026_dev_key"
 JWT_EXPIRES_IN="15m"
 JWT_REFRESH_EXPIRES_IN="7d"
-
-# Allowed CORS origins for the frontend application
 CLIENT_URL="http://localhost:5173"
-
-# Directory for local Multer file uploads (relative or absolute path)
 UPLOAD_DIR="uploads"
-
-# Optional Pino Logger Level (fatal, error, warn, info, debug, trace)
-LOG_LEVEL="info"
 ```
 
 ### Client Environment (`client/.env`)
 
 ```ini
-# Backend API Base URL
 VITE_API_URL="http://localhost:4000"
-
-# Real-Time Socket.io Server URL
 VITE_SOCKET_URL="http://localhost:4000"
-
-# Twitch Player Embed Parent Domain
-# Must match your browser domain (localhost in local development)
 VITE_TWITCH_PARENT="localhost"
 ```
 
@@ -84,109 +58,95 @@ VITE_TWITCH_PARENT="localhost"
 
 ## 4. Database Setup (PostgreSQL & Prisma)
 
-### 4.1 Create Database in PostgreSQL
-
-Using `psql` or pgAdmin, create a database named `finalcircle`:
-
-```sql
-CREATE DATABASE finalcircle;
-```
-
-### 4.2 Run Prisma Migrations
-
-Deploy the database schema, foreign keys, compound indexes, and database check constraints:
-
-```bash
-# Generate the Prisma Client types
-npm --workspace=server run db:generate
-
-# Apply migrations
-npm --workspace=server run db:migrate
-```
-
-### 4.3 Seed Realistic Test Data
-
-Populate the database with realistic BGMI esports data:
-
-- 1 Platform Administrator (`admin@finalcircle.gg` / `password123`)
-- 10 Player and Organizer Accounts
-- 1 Verified Organization (Velocity Gaming) with Owner and Scorekeeper
-- 6 Official Teams (GodLike, Soul, Blind, Entity, Orangutan, Revenant) with full 4-player rosters
-- 1 Completed Tournament (BGMI Pro Showdown Season 1) with 3 completed matches, 18 match results, and a live tie-broken leaderboard
-- 1 Open Self-Hosted Tournament (Campus Battlegrounds Cup) with registrations ready for testing
-
-```bash
-npm --workspace=server run db:seed
-```
+1. Create a database named `finalcircle`:
+   ```sql
+   CREATE DATABASE finalcircle;
+   ```
+2. Generate Prisma Client and run migrations:
+   ```bash
+   npm --workspace=server run db:generate
+   npm --workspace=server run db:migrate
+   ```
+3. Seed realistic test data:
+   ```bash
+   npm --workspace=server run db:seed
+   ```
 
 ---
 
-## 5. Running the Application
-
-### 5.1 Run Both Server and Client Concurrently
+## 5. Running Locally & Testing
 
 ```bash
+# Start both backend and frontend concurrently
 npm run dev
-```
 
-This runs `concurrently`:
-
-- Server API: `http://localhost:4000`
-- Client Web App: `http://localhost:5173`
-
-### 5.2 Run Workspaces Individually
-
-```bash
-# Run Express server with auto-reloading (tsx watch)
-npm run dev:server
-
-# Run Vite frontend development server
-npm run dev:client
-```
-
----
-
-## 6. Running Tests & Quality Verification
-
-```bash
-# Run Vitest test suite across all 10 unit and integration suites (61 tests)
+# Run all Vitest unit & integration tests
 npm test
 
-# Run strict TypeScript compiler verification (client and server)
-npm run typecheck
-
-# Run ESLint across entire repository
-npm run lint
-
-# Verify Prettier code style
+# Run formatting, lint, typecheck, and production build
 npm run format:check
-
-# Test production compilation (Server tsc + Client Vite build)
+npm run lint
+npm run typecheck
 npm run build
 ```
 
 ---
 
-## 7. Common Issues & Troubleshooting
+## 6. Production Deployment Guide (Step 7)
 
-### Issue 1: `Can't reach database server at 127.0.0.1:5432`
+Production templates are provided at `server/.env.production.example` and `client/.env.production.example`.
 
-- **Cause**: PostgreSQL service is not started, or Windows is resolving `localhost` to IPv6 `::1` while PostgreSQL is listening on IPv4 `127.0.0.1`.
-- **Fix**:
-  1. Ensure the PostgreSQL service is running in Windows Services (`services.msc` -> `postgresql-x64-XX`).
-  2. In `server/.env`, explicitly set `DATABASE_URL` using `127.0.0.1` instead of `localhost`.
+### 6.1 Database Hosting (Neon PostgreSQL)
 
-### Issue 2: `password authentication failed for user "postgres"`
+1. Create a free PostgreSQL database on [Neon](https://neon.tech) or [Supabase](https://supabase.com).
+2. Copy the pooled connection string (`?sslmode=require`).
+3. Run schema migrations once from your local machine pointing at the production `DATABASE_URL`:
+   ```bash
+   npx prisma migrate deploy --schema=server/prisma/schema.prisma
+   ```
 
-- **Cause**: Incorrect database password in `server/.env`.
-- **Fix**: Update the password in `DATABASE_URL=postgresql://postgres:<your_password>@127.0.0.1:5432/finalcircle?schema=public` to match the credentials set during PostgreSQL installation.
+### 6.2 Deploying Frontend (`client/`) to Vercel
 
-### Issue 3: Twitch Embed Shows Blank / Blocked Screen
+1. Import the Git repository in Vercel.
+2. Set **Root Directory** to `client`.
+3. `client/vercel.json` is already configured with SPA rewrites so React Router paths (`/tournaments/:slug`) do not 404 on page reload.
+4. Set Environment Variables in Vercel:
+   - `VITE_API_URL` = your deployed backend URL (e.g. `https://finalcircle-api.vercel.app`)
+   - `VITE_SOCKET_URL` = your deployed backend URL
+   - `VITE_TWITCH_PARENT` = your Vercel frontend domain **without** `https://` (e.g. `finalcircle.vercel.app`)
 
-- **Cause**: Twitch embeds enforce strict parent domain validation via the `parent` query parameter.
-- **Fix**: Ensure `VITE_TWITCH_PARENT=localhost` in `client/.env`. When deploying to production (e.g., `finalcircle.gg`), set `VITE_TWITCH_PARENT=finalcircle.gg`.
+### 6.3 Deploying Backend (`server/`) to Vercel Serverless
 
-### Issue 4: Multer Uploads Fail with `ENOENT`
+The backend includes `server/api/index.ts`, `server/vercel.json`, `trust proxy` configuration, and serverless-safe `/tmp` upload fallback in `server/src/lib/storage.ts`.
 
-- **Cause**: The upload directory specified in `UPLOAD_DIR` does not exist or lacks write permissions.
-- **Fix**: The backend automatically initializes `uploads/proofs` and `uploads/banners` on startup in `server/src/lib/storage.ts`. Ensure your system account has write permissions in the server working directory.
+1. Create a **second** Vercel project from the same Git repository.
+2. Set **Root Directory** to `server`.
+3. Set **Build Command** to `npm run vercel-build` (runs `prisma generate && tsc`).
+4. Add all Environment Variables from `server/.env.production.example`:
+   - `NODE_ENV=production`
+   - `DATABASE_URL` (your Neon PostgreSQL URL)
+   - `JWT_SECRET` (generate a 64-char random hex string)
+   - `JWT_REFRESH_SECRET` (different 64-char random hex string)
+   - `CLIENT_URL` (your deployed frontend URL, e.g. `https://finalcircle.vercel.app`, comma-separated if multiple)
+
+> **Important Vercel Serverless Limitations:**
+>
+> - **WebSockets (`Socket.io`)**: Vercel Serverless Functions are stateless and cannot hold persistent WebSocket connections. REST endpoints (`/auth`, `/tournaments`, `/matches`, `/results`, `/scoreboard`) work normally, while real-time Socket.io push updates require a persistent Node.js host such as **Render**, **Railway**, or **Fly.io** running `npm run start:prod`.
+> - **Uploaded Files (`uploads/`)**: On Vercel serverless, `storage.ts` automatically falls back to `/tmp/finalcircle-uploads`, which is temporary. For permanent screenshot storage in production, swap `LocalDiskStorage` in `server/src/lib/storage.ts` to cloud object storage.
+
+### 6.4 Alternative: Deploying Backend to Render / Railway (Full WebSockets Support)
+
+For full real-time Socket.io broadcasting alongside REST APIs:
+
+1. Create a Node.js Web Service with **Root Directory** set to `server`.
+2. **Build Command**: `npm install && npm run build`
+3. **Start Command**: `npm run start:prod`
+4. Set the same environment variables (`NODE_ENV`, `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `CLIENT_URL`).
+
+### 6.5 Migrating `storage.ts` to Cloud Storage (S3 / Cloudflare R2 / Cloudinary)
+
+All controllers and services depend only on the `StorageService` interface (`saveFile`, `deleteFile`, `getFileUrl`) in `server/src/lib/storage.ts`:
+
+1. Switch Multer from `multer.diskStorage(...)` to `multer.memoryStorage()` so uploaded files are available in `file.buffer`.
+2. Implement `CloudStorageService.saveFile(file)` using `@aws-sdk/client-s3` (for S3 or Cloudflare R2) or `cloudinary.uploader.upload_stream` and return the public CDN `https://...` URL.
+3. No changes are needed in `results.service.ts` or any route handler.

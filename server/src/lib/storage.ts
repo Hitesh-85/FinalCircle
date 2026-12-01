@@ -1,16 +1,39 @@
-import fs from 'fs/promises';
+import fs from 'fs';
+import fsPromises from 'fs/promises';
+import os from 'os';
 import path from 'path';
 import multer from 'multer';
 import { AppError } from '../middleware/errorHandler.js';
 
-const UPLOAD_ROOT = path.resolve(process.env.UPLOAD_DIR ?? 'uploads');
+/**
+ * Resolves a writable upload root directory.
+ * On serverless platforms like Vercel where the code directory is read-only,
+ * falls back to the OS temporary directory (/tmp/finalcircle-uploads).
+ */
+function resolveUploadRoot(): string {
+  const configured = process.env.UPLOAD_DIR
+    ? path.resolve(process.env.UPLOAD_DIR)
+    : process.env.VERCEL
+      ? path.join(os.tmpdir(), 'finalcircle-uploads')
+      : path.resolve('uploads');
 
-// Ensure base upload directory exists on startup
-await fs.mkdir(UPLOAD_ROOT, { recursive: true });
-await fs.mkdir(path.join(UPLOAD_ROOT, 'proofs'), { recursive: true });
-await fs.mkdir(path.join(UPLOAD_ROOT, 'banners'), { recursive: true });
+  try {
+    fs.mkdirSync(configured, { recursive: true });
+    fs.mkdirSync(path.join(configured, 'proofs'), { recursive: true });
+    fs.mkdirSync(path.join(configured, 'banners'), { recursive: true });
+    return configured;
+  } catch {
+    const fallback = path.join(os.tmpdir(), 'finalcircle-uploads');
+    fs.mkdirSync(fallback, { recursive: true });
+    fs.mkdirSync(path.join(fallback, 'proofs'), { recursive: true });
+    fs.mkdirSync(path.join(fallback, 'banners'), { recursive: true });
+    return fallback;
+  }
+}
 
-// Multer storage engine saving files to local disk
+export const UPLOAD_ROOT = resolveUploadRoot();
+
+// Multer storage engine saving files to local disk (or /tmp in serverless)
 const diskStorage = multer.diskStorage({
   destination: (_req, file, cb) => {
     const subfolder = file.fieldname === 'banner' ? 'banners' : 'proofs';
@@ -50,7 +73,7 @@ export interface StorageService {
 
 /**
  * Local Disk implementation of StorageService.
- * Can be swapped to S3StorageService or CloudinaryStorageService later
+ * Can be swapped to S3StorageService, R2StorageService, or CloudinaryStorageService
  * without touching any module controllers or services.
  */
 class LocalDiskStorage implements StorageService {
@@ -63,7 +86,7 @@ class LocalDiskStorage implements StorageService {
     try {
       const cleanPath = fileUrlOrPath.replace(/^\/uploads\//, '');
       const fullPath = path.join(UPLOAD_ROOT, cleanPath);
-      await fs.unlink(fullPath);
+      await fsPromises.unlink(fullPath);
     } catch (err: unknown) {
       // Ignore if file doesn't exist
       if ((err as { code?: string }).code !== 'ENOENT') {

@@ -2,11 +2,14 @@ import { Server as SocketIOServer } from 'socket.io';
 import type { Server as HttpServer } from 'http';
 import { setSocketServer } from './events.js';
 import { logger } from '../lib/logger.js';
+import { parseAllowedOrigins } from '../app.js';
 
 export function initializeSockets(httpServer: HttpServer, clientUrl: string): SocketIOServer {
+  const allowedOrigins = parseAllowedOrigins(clientUrl);
+
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: clientUrl,
+      origin: allowedOrigins.includes('*') ? '*' : allowedOrigins,
       credentials: true,
     },
   });

@@ -1,9 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import path from 'path';
 import { pinoHttp } from 'pino-http';
 import { logger } from './lib/logger.js';
+import { UPLOAD_ROOT } from './lib/storage.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { apiLimiter } from './middleware/rateLimit.js';
 
@@ -25,10 +25,24 @@ import {
 import { reportsRouter } from './modules/reports/reports.routes.js';
 import { adminRouter } from './modules/admin/admin.routes.js';
 
+/**
+ * Parses comma-separated CLIENT_URL origins and strips trailing slashes
+ * so CORS matches both single origins and multi-origin production deployments.
+ */
+export function parseAllowedOrigins(rawUrl?: string): string[] {
+  const value = rawUrl ?? 'http://localhost:5173';
+  return value
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
 export function createApp() {
   const app = express();
-  const clientUrl = process.env.CLIENT_URL ?? 'http://localhost:5173';
-  const uploadDir = path.resolve(process.env.UPLOAD_DIR ?? 'uploads');
+  const allowedOrigins = parseAllowedOrigins(process.env.CLIENT_URL);
+
+  // Required behind Vercel, Render, or Railway reverse proxies for accurate rate-limiting IP detection
+  app.set('trust proxy', 1);
 
   // Security headers & CORS
   app.use(
@@ -38,7 +52,18 @@ export function createApp() {
   );
   app.use(
     cors({
-      origin: clientUrl,
+      origin: (origin, callback) => {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        const normalized = origin.replace(/\/+$/, '');
+        if (allowedOrigins.includes(normalized) || allowedOrigins.includes('*')) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      },
       credentials: true,
     }),
   );
@@ -55,7 +80,7 @@ export function createApp() {
   app.use(apiLimiter);
 
   // Serve static uploads
-  app.use('/uploads', express.static(uploadDir));
+  app.use('/uploads', express.static(UPLOAD_ROOT));
 
   // Health check endpoint
   app.get('/health', (_req, res) => {
